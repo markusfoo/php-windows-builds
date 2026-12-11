@@ -176,6 +176,7 @@ For PHP ≥ 8.7 targets the workflow also checks via `dumpbin` that the DLL impo
 - All variant-skip logic moved into one gate step (job-level `if` cannot see the matrix)
 - A build test of this workflow (x64, `publish_release=false`) passed all steps including the smoke test before merging
 - README rewritten end to end (it still described the 2026-10 state): inputs, extension table generated from `extensions.json`, verification pipeline, repository layout
+- First published build (`php-8.7.0-dev-2026-12-11`): the smoke test on the real Windows `php.exe` reported 40 OK / 0 FAIL — sodium, gd (PNG/JPEG/GIF/WebP/BMP/AVIF), curl, intl, mbstring, pgsql, ldap, gmp, tidy, odbc, ffi, snmp, … all load and work. Only `pdo_firebird` is not usable: its DLL builds but needs `fbclient.dll` at run time. Such optional extensions are now reported as *DLL shipped but cannot load* and are left **commented out** in `php.ini-full`, so a fresh `php.ini-full` never prints load warnings
 - Note: dependency DLLs of the newly shared extensions (libsodium, libpq, …) must be replaced together with `ext\` when updating an existing XAMPP PHP — see the install steps above
 
 ### 2026-11-21 — official php.net build is resolved automatically (PR #1)
