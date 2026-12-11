@@ -1,121 +1,137 @@
 # PHP Windows Builds
 
-Universal automated Windows builds of PHP — **any version, any [`php/php-src`](https://github.com/php/php-src) ref** — plus a patched Imagick extension that follows whichever PHP you build.
+Universal automated Windows builds of PHP — **any version, any [`php/php-src`](https://github.com/php/php-src) ref** — with a **full, verified extension set** (sodium, gd, curl, intl, mbstring, pgsql, ldap, …), plus patched Imagick and legacy `ext/mysql` extensions that follow whichever PHP you build.
 
 Thread Safe (ZTS) for Apache mod_php / XAMPP. x64 + x86, each also as an AVX2-optimized build.
 
-> **History.** This repository started as `php86-windows-builds` and tracked the PHP **8.6.0-dev** master snapshots (see the [INIT 8.6](#changelog) section). On **2026-09-26**, `php/php-src` master bumped to **8.7.0-dev** after the `PHP-8.6` release branch was cut, so the repository was renamed to **`php-windows-builds`** and made version-agnostic end to end. Old URLs (git remote, releases, API) redirect automatically.
+> **History.** The repository started as `php86-windows-builds` (PHP 8.6.0-dev snapshots). On **2026-09-26** `php/php-src` master moved to **8.7.0-dev**, so it was renamed to `php-windows-builds` and made version-agnostic. Old URLs redirect automatically. Details in the [changelog](#changelog).
 
 ## 1. PHP distributions — any php/php-src ref
 
-The [`build-php-dev-latest`](.github/workflows/build-php-dev-latest.yaml) workflow builds a complete PHP distribution from whatever ref you point it at:
+Workflow: [`build-php-dev-latest`](.github/workflows/build-php-dev-latest.yaml) → Actions → **Build PHP TS Windows VS18** → Run workflow.
 
-| `php_ref` input | What you get |
-|---|---|
-| `master` *(default)* | the next dev version — currently **8.7.0-dev** |
-| any release branch — e.g. `PHP-8.6` | that branch (dev snapshots + its release candidates) |
-| any tag — e.g. `php-8.6.0RC2` | that exact release |
-| any commit SHA | a reproducible snapshot |
+| Input | Default | Meaning |
+|---|---|---|
+| `php_ref` | `master` | branch (`master`, `PHP-8.6`), tag (`php-8.6.1RC1`) or commit SHA |
+| `php_version` | `auto` | label for artifacts/release; `auto` = detected from `main/php_version.h` of the source actually built, so a build can never be mislabeled |
+| `include_avx2` | `true` | also build AVX2 binaries (Intel Haswell 2013+, AMD Ryzen 2017+) |
+| `include_x86` | `true` | also build 32-bit variants |
+| `extension_profile` | `full` | `full` = the verified extension set below; `minimal` = the exact configure line used before 2026-12-11 |
+| `publish_release` | `true` | create the GitHub Release (switch off for test builds; artifacts are still uploaded) |
+| `build_imagick` | `true` | after publishing, dispatch [`build-imagick`](#2-imagick-extension--patched-follows-any-php--86) against the new release |
 
-The version label for artifacts and releases is **auto-detected from the source that is actually built** (`main/php_version.h`; the `php_version` input defaults to `auto`). A build can therefore never be mislabeled — the release job derives its tag, title and asset table from build metadata, not from a hardcoded string.
+Variants: **x64**, **x86**, **x64-AVX2**, **x86-AVX2**, plus an x64 **devel pack** (headers, `.lib`, `phpize.bat`) for building PECL extensions.
 
-### Variants
+### Extension set
 
-| Architecture | Optimization |
-|---|---|
-| x64 | Standard |
-| x86 | Standard |
-| x64-AVX2 | AVX2 (Intel Haswell 2013+, AMD Ryzen 2017+) |
-| x86-AVX2 | AVX2 |
+The set is defined in one file, [`.github/php-build/extensions.json`](.github/php-build/extensions.json) (profiles `full` and `minimal`). Core modules (`date`, `hash`, `json`, `pcre`, `spl`, `standard`, `session`, `dom`, `simplexml`, `xml*`, `tokenizer`, `mysqlnd`, `phar`, `opcache`, …) are always built in.
+
+| Extension | Type | Class | Purpose |
+|---|---|---|---|
+| `bcmath` | static | required | arbitrary-precision math |
+| `calendar` | static | required | calendar conversion |
+| `ctype` | static | required | character-class checks |
+| `pdo` | static | required | PDO core |
+| `libxml` | static | required | XML engine for dom/simplexml/xsl |
+| `zlib` | static | required | gzip / deflate |
+| `iconv` | static | required | charset conversion |
+| `mbstring` | shared | required | multibyte strings + mbregex |
+| `curl` | shared | required | cURL (HTTPS, HTTP/2) |
+| `openssl` | shared | required | TLS, crypto (+ argon2 when OpenSSL ≥ 3.2) |
+| `sodium` | shared | required | libsodium: secretbox, ed25519, argon2 |
+| `gd` | shared | required | images: PNG, JPEG, GIF, WebP, BMP, FreeType (+ AVIF/HEIF/JXL/TIFF when libs are present) |
+| `intl` | shared | required | ICU internationalization |
+| `zip` | shared | required | ZipArchive |
+| `fileinfo` | shared | required | MIME detection |
+| `exif` | shared | required | image metadata |
+| `ftp` | shared | required | FTP client |
+| `gettext` | shared | required | translations |
+| `mysqli` | shared | required | MySQL (mysqlnd) |
+| `pdo_mysql` | shared | required | PDO MySQL driver |
+| `pdo_sqlite` | shared | required | PDO SQLite driver |
+| `sqlite3` | shared | required | SQLite3 class |
+| `soap` | shared | required | SOAP client/server |
+| `sockets` | shared | required | low-level sockets |
+| `shmop` | shared | required | shared memory |
+| `xsl` | shared | required | XSLT |
+| `bz2` | shared | required | bzip2 |
+| `com_dotnet` | shared | required | COM / .NET (Windows) |
+| `gmp` | shared | optional | GNU MP big numbers |
+| `ldap` | shared | optional | LDAP |
+| `pgsql` | shared | optional | PostgreSQL |
+| `pdo_pgsql` | shared | optional | PDO PostgreSQL driver |
+| `odbc` | shared | optional | ODBC |
+| `pdo_odbc` | shared | optional | PDO ODBC driver |
+| `tidy` | shared | optional | HTML Tidy |
+| `enchant` | shared | optional | spell checking |
+| `ffi` | shared | optional | foreign function interface |
+| `dba` | shared | optional | DBA (+ qdbm, lmdb handlers) |
+| `snmp` | shared | optional | SNMP |
+| `pdo_firebird` | shared | optional | PDO Firebird driver |
+| `sysvshm` | shared | optional | SysV shared memory |
+
+*required* — the build **fails** if it is missing or does not work. *optional* — built when its dependency libraries exist, reported either way, never fails the build.
+
+### Why the extensions are verified
+
+On Windows `configure.js` does **not** fail when an extension's dependency is missing — it prints a `WARNING` and silently drops the extension. A build can therefore "succeed" and ship without sodium or gd. The workflow makes this loud:
+
+1. the configure line is generated from `extensions.json`;
+2. configure's *Enabled extensions* table is parsed; a missing **required** extension fails the job immediately, with the related warnings in the message;
+3. if `nmake` fails **only** inside optional extensions, they are dropped and the build is retried (up to 5 attempts); an error in the core or a required extension is never forgiven;
+4. the **packaged** `php.exe` runs [`smoke-extensions.php`](.github/php-build/smoke-extensions.php): sodium encrypts and signs, gd encodes PNG/JPEG/GIF, zip round-trips, xsl transforms, … Any required failure fails the job; the table goes to the job summary;
+5. helper logic is covered by [`selftest.ps1`](.github/php-build/selftest.ps1), which runs first in CI so mistakes fail in seconds, not after the compile.
 
 ### Each zip is a ready-to-use distribution
 
-- `php.exe`, `php-cgi.exe` (CLI + FastCGI)
+- `php.exe`, `php-cgi.exe`, `phpdbg.exe`
 - `php8ts.dll` (Thread Safe engine), `php8apache2_4.dll` (Apache 2.4 module)
-- `ext/*.dll` — 40+ extensions (mysqli, opcache, curl, gd, intl, mbstring, soap, xsl, sockets, …)
-- dependency DLLs (libcrypto, libssl, icu, brotli)
-- `php.ini-development` / `php.ini-production`
-- **devel pack** (x64): headers, `.lib` files, `phpize.bat` — for building PECL extensions
+- `ext\*.dll` — the shared extensions from the table
+- dependency DLLs (libsodium, libcrypto, libssl, icu, libpq, …) next to `php.exe`
+- **`php.ini-full`** — `php.ini-development` with `extension_dir` set and **every shipped extension enabled**; plus `php.ini-development` / `php.ini-production`
+- **`EXTENSIONS.md`** — the verified report of this exact build
 
-**Compiler:** Visual Studio 2024 (VC18) on a `windows-2025` runner.
-**Build type:** Thread Safe (ZTS) — Apache mod_php / XAMPP.
+**Compiler:** Visual Studio 2024 (VC18) on a `windows-2025` runner. **Build type:** Thread Safe (ZTS).
 
 ### XAMPP installation
 
 1. Download `x64-AVX2.zip` for best performance on modern CPUs
 2. Stop Apache
-3. Replace `php8ts.dll`, `php8apache2_4.dll`, `php.exe`, `ext/` in `C:\xampp\php\`
-4. Start Apache
-5. Verify: `C:\xampp\php\php.exe -v`
-
-**Trigger:** Actions → **Build PHP TS Windows VS18 (x86 + x64 + AVX2, any php/php-src ref)** → Run workflow.
+3. Replace `php8ts.dll`, `php8apache2_4.dll`, `php.exe`, `ext\` **and the dependency DLLs** in `C:\xampp\php\`
+4. Use `php.ini-full` as a starting `php.ini`, or enable only what you need (`extension=sodium`, …)
+5. Start Apache, verify with `C:\xampp\php\php.exe -m`
 
 ---
 
 ## 2. Imagick extension — patched, follows any PHP ≥ 8.6
 
-The [`build-imagick`](.github/workflows/build-imagick.yaml) workflow builds `php_imagick.dll` (x64, Thread Safe + Non-Thread Safe, each ± AVX2) against any PHP this repository provides:
+Workflow: [`build-imagick`](.github/workflows/build-imagick.yaml). Builds `php_imagick.dll` (x64, Thread Safe + Non-Thread Safe, each ± AVX2).
 
-- **TS variant** — compiled against a PHP release from this repository, selected by the `php_release` input:
-  - `latest` *(default)* — the newest `php-*` release
-  - a series, e.g. `8.6` or `8.7` — the newest release of that series
-  - an exact tag, e.g. `php-8.6.0RC2`
+- **TS variant** — compiled against a PHP release from this repository, selected by `php_release`: `latest` *(default)*, a series (`8.6`, `8.7`) or an exact tag. Labels derive from the release actually used. Runs automatically after a PHP release when `build_imagick` is on.
+- **NTS variant** — compiled against an official [windows.php.net](https://windows.php.net) build. `qa_version` defaults to `auto`: the newest *complete* official build of `qa_series` (default `8.6`), looked up in QA and `/releases` (GA beats RC). An exact version such as `8.6.1RC1` can be pinned.
 
-  Artifact and release labels are derived from the release that was **actually used**, so they can never lie.
-- **NTS variant** — compiled against the official [windows.php.net](https://windows.php.net) QA build selected by `qa_version` (default `8.6.0RC3`), labeled accordingly.
+If TS and NTS end up on different series, the release is an explicit **multi-version** release and every asset carries its version.
 
-If the TS and NTS variants end up on different PHP series, the release is published as an explicit **multi-version** release and every asset carries its own version in the filename.
+**Why a patch:** PHP 8.6 made `zend_is_callable()` a non-exported inline function; Imagick DLLs for ≤ 8.5 fail at load with *“procedure entry point `zend_is_callable` could not be located”*. The vendored source (`vendor/imagick-patched.zip`) uses the still-exported `zend_is_callable_ex` — one fix for 8.6, 8.7, …; the workflow verifies the patch before compiling. For PHP 8.7 headers the TS build also injects `/std:c17` (Zend requires C11).
 
-### Why the patch is needed
-
-PHP 8.6 turned `zend_is_callable()` from an exported API function into a non-exported `static zend_always_inline` function. Every Imagick DLL built for PHP ≤ 8.5 imports `zend_is_callable` directly and dies on startup with:
-
-> The procedure entry point `zend_is_callable` could not be located in the dynamic link library `php8ts.dll`.
-
-The vendored, pre-patched Imagick source (`vendor/imagick-patched.zip`) switches the call to `zend_is_callable_ex`, which is still an exported `ZEND_API` function — **one fix for every PHP from 8.6 onward (8.6, 8.7, …)**. The workflow fail-fast-verifies the patch is present before building.
-
-### How the TS variant stays ABI-correct
-
-PHP checks `ZEND_MODULE_API_NO` when an extension is loaded, so headers, import libs and the runtime must all come from the same PHP build. The TS job therefore uses the official QA pack only as a tooling base (`script/`, `phpize.bat`, `win32/` extras) and overlays **both `include/` and `lib/`** from the selected own-repo devel pack — headers and `php8ts.lib` always match the exact binary being built against, for any series. The built-in load test (`php.exe -d extension=php_imagick.dll`) fails loudly if anything ever mismatches.
-
-**Trigger:** Actions → **Build Imagick PHP VS18 x64 (from own releases)** → Run workflow.
+**How the TS variant stays ABI-correct:** PHP checks `ZEND_MODULE_API_NO` at load. The official devel pack is used only as tooling base (`script/`, `phpize.bat`); **`include/` and `lib/`** are overlaid from this repository's devel pack, so headers and `php8ts.lib` always match the binary. A load test (`php.exe -d extension=php_imagick.dll`) fails loudly on any mismatch.
 
 ---
 
 ## 3. MySQL extension (legacy ext/mysql) — patched, follows any PHP ≥ 8.6
 
-The [`build-mysql`](.github/workflows/build-mysql.yaml) workflow builds `php_mysql.dll` — the classic `mysql_*` API from PHP 3-5 (removed from the core in PHP 7, maintained as [php/pecl-database-mysql](https://github.com/php/pecl-database-mysql)) — x64, Thread Safe + Non-Thread Safe, following whichever PHP you build, exactly like Imagick:
+Workflow: [`build-mysql`](.github/workflows/build-mysql.yaml). Builds `php_mysql.dll` — the classic `mysql_*` API ([php/pecl-database-mysql](https://github.com/php/pecl-database-mysql)) — x64, TS + NTS, with the same `php_release` / `qa_version` / `qa_series` selection as Imagick. No AVX2 variants: the DLL is pure C and ABI-identical across AVX2/standard builds.
 
-- **TS variant** — compiled against a PHP release from this repository, selected by the `php_release` input (`latest` *(default)* / a series like `8.6` or `8.7` / an exact tag)
-- **NTS variant** — compiled against the official php.net QA build selected by `qa_version` (default `8.6.0RC3`), labeled accordingly
-
-No AVX2 variants: `php_mysql.dll` is pure C and ABI-identical for the AVX2 and standard builds of a series (php.net also ships its PECL extension DLLs per TS/NTS only) — one DLL per variant covers both.
-
-### Why the patch is needed
-
-PHP 8.7 removed the mysqlnd reverse API (php/php-src PR #21409, commit `58b4cc2df0`, 2026-09-30). Every `php_mysql.dll` built against PHP ≤ 8.6 imports `mysqlnd_reverse_api_register_api` from `php8ts.dll` and dies at load time on PHP 8.7 with:
-
-> `httpd.exe - Entry Point Not Found`
-> `The procedure entry point mysqlnd_reverse_api_register_api could not be located in the dynamic link library …\ext\php_mysql.dll`
-
-— taking Apache down with it (and unpatched source does not even compile for 8.7: the header is gone).
-
-The registration only existed so mysqli / PDO_MYSQL could accept foreign `mysql_*` connection resources via `zval_to_mysqlnd()`; those consumers dropped the feature upstream in the same commit, so skipping it on 8.7+ is lossless — ext/mysql keeps working through its own resource handling.
-
-On top of that, current php-src (both the PHP-8.6 branch and master) also removed `zval_dtor()` and `zend_exception_get_default()` from the public API and changed `php_get_current_user()` to return a `zend_string*` — unpatched pecl-database-mysql master does not compile against current 8.6 **or** 8.7 at all.
-
-The vendored, pre-patched source (`vendor/mysql-patched.zip`) fixes all four issues:
+PHP 8.7 removed the mysqlnd reverse API (php/php-src PR #21409), so every older `php_mysql.dll` fails with *“Entry Point Not Found: `mysqlnd_reverse_api_register_api`”* and takes Apache down. The vendored source (`vendor/mysql-patched.zip`) fixes four upstream API removals:
 
 | Upstream change | Patch |
 |---|---|
-| 8.7 removed the mysqlnd reverse API (`mysqlnd_reverse_api_register_api` et al.) | registration guarded with `#if PHP_VERSION_ID < 80700` (kept for 8.6, skipped on 8.7+) |
-| `zval_dtor()` removed from the public API (8.6 + 8.7) | `zval_ptr_dtor()` — correct for a value we own |
-| `zend_exception_get_default()` removed (8.6 + 8.7) | `zend_ce_exception` — direct class-entry access |
-| `php_get_current_user()` now returns `zend_string*` (8.6 + 8.7) | `ZSTR_VAL(...)` — the result is SAPI-cached for the request, so borrowing is safe |
+| 8.7 removed the mysqlnd reverse API | registration guarded with `#if PHP_VERSION_ID < 80700` |
+| `zval_dtor()` removed (8.6 + 8.7) | `zval_ptr_dtor()` |
+| `zend_exception_get_default()` removed (8.6 + 8.7) | `zend_ce_exception` |
+| `php_get_current_user()` returns `zend_string*` (8.6 + 8.7) | `ZSTR_VAL(...)` |
 
-— **one source builds unchanged for 8.6 and 8.7+** (verified locally by compiling against a fresh php-src master build: zero errors, clean load, no `mysqlnd_reverse_api_*` imports). The workflow fail-fast-verifies all fixes are present before compiling and, for PHP ≥ 8.7 targets, additionally verifies via `dumpbin` that the produced DLL imports no `mysqlnd_reverse_api_*` symbol — the exact import that crashed Apache.
-
-**Trigger:** Actions → **Build MySQL extension PHP VS18 x64 (from own releases)** → Run workflow.
+For PHP ≥ 8.7 targets the workflow also checks via `dumpbin` that the DLL imports no `mysqlnd_reverse_api_*` symbol.
 
 ---
 
@@ -123,18 +139,50 @@ The vendored, pre-patched source (`vendor/mysql-patched.zip`) fixes all four iss
 
 | Workflow | Builds | Output |
 |---|---|---|
-| `build-php-dev-latest` | full PHP distro, any php/php-src ref, version auto-detected | GitHub Release (zips + devel pack) |
-| `build-imagick` | patched `php_imagick.dll` — TS from own releases, NTS from official QA | GitHub Release (zips) |
-| `build-mysql` | patched `php_mysql.dll` (legacy ext/mysql) — TS from own releases, NTS from official QA | GitHub Release (zips) |
+| `build-php-dev-latest` | full PHP distro, any ref, verified extension set | GitHub Release (zips + devel pack) |
+| `build-imagick` | patched `php_imagick.dll` — TS from own releases, NTS from official builds | GitHub Release |
+| `build-mysql` | patched `php_mysql.dll` (legacy ext/mysql) | GitHub Release |
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `.github/workflows/` | the three workflows above |
+| `.github/php-build/extensions.json` | extension set (single source of truth) |
+| `.github/php-build/smoke-extensions.php` | runtime checks on the packaged PHP |
+| `.github/php-build/selftest.ps1` | self-tests of the build helpers |
+| `.github/php-build/release-body.md.tpl` | release notes template |
+| `.github/scripts/php-build.ps1` | configure-line builder, configure/nmake verification, `php.ini-full` |
+| `.github/scripts/php-official.ps1` | picks the newest complete official php.net build; download with retry |
+| `vendor/` | patched Imagick and ext/mysql sources |
 
 ## Source
 
-- PHP source: [php/php-src](https://github.com/php/php-src) — any ref via `php_ref`
-- PHP SDK: [php/php-sdk-binary-tools](https://github.com/php/php-sdk-binary-tools)
-- Imagick source: [Imagick/imagick](https://github.com/Imagick/imagick) — patched, vendored
+- PHP source: [php/php-src](https://github.com/php/php-src) · PHP SDK: [php/php-sdk-binary-tools](https://github.com/php/php-sdk-binary-tools)
+- Imagick: [Imagick/imagick](https://github.com/Imagick/imagick) (patched, vendored)
 - Ubuntu .deb builds: [markusfoo/php-apt-builder](https://github.com/markusfoo/php-apt-builder)
 
 ## Changelog
+
+### 2026-12-11 — full verified extension set (sodium, gd, curl, …), commit field fix, README rewrite
+
+- **Problem:** the PHP distribution was configured with ~25 options and shipped only 6 extension DLLs (`com_dotnet`, `fileinfo`, `gd`, `intl`, `openssl`, `zip`) — no sodium, pgsql, ldap, gmp, … Several others (curl, mbstring, mysqli, …) were compiled statically into `php8ts.dll`, so they could not be switched off or replaced either
+- **Root cause of silent losses:** on Windows `configure.js` does not fail when an extension's dependency library is missing; it prints `WARNING: … not enabled; libraries and headers not found` and drops the extension while the build stays green
+- **Extension set** moved into one file, `.github/php-build/extensions.json` (profiles `full` / `minimal`): 41 extensions — 28 *required* (bcmath, calendar, ctype, pdo, libxml, zlib, iconv, mbstring, curl, openssl, **sodium**, **gd**, intl, zip, fileinfo, exif, ftp, gettext, mysqli, pdo_mysql, pdo_sqlite, sqlite3, soap, sockets, shmop, xsl, bz2, com_dotnet) and 13 *optional* (gmp, ldap, pgsql, pdo_pgsql, odbc, pdo_odbc, tidy, enchant, ffi, dba, snmp, pdo_firebird, sysvshm). Like the official php.net layout, 34 of them are **shared** (`ext\php_*.dll`), 7 static. All option names and module names were validated against `config.w32` of php-src master
+- **Verification** (new `.github/scripts/php-build.ps1`): configure's *Enabled extensions* table is parsed and a missing required extension fails the job; if `nmake` fails only inside optional extensions they are dropped and the build retries (≤ 5 attempts), while a core/required error is never forgiven; the packaged `php.exe` then runs `smoke-extensions.php` (real sodium encryption/signing/argon2, gd PNG/JPEG/GIF encoding, zip/sqlite/xsl round trips, …). Helper logic is covered by `selftest.ps1`, run first in CI. The retry/failure control flow was also exercised locally against an emulated SDK starter (optional failure → dropped and green; required extension missing → red; required compile error → red)
+- New in every zip: `phpdbg.exe`, **`php.ini-full`** (all shipped extensions enabled, `extension_dir` set), **`EXTENSIONS.md`** (verified report). The same table goes into the job summary and the release notes
+- New workflow inputs: `extension_profile` (`full` | `minimal` = the exact previous configure line), `publish_release`, `build_imagick` (dispatches `build-imagick` against the new release)
+- Fixed: the *PHP source commit* field of the release notes was always empty (the old `grep '"sha":"…"'` could not match the API's pretty-printed JSON); the commit now comes from build metadata
+- All variant-skip logic moved into one gate step (job-level `if` cannot see the matrix)
+- A build test of this workflow (x64, `publish_release=false`) passed all steps including the smoke test before merging
+- README rewritten end to end (it still described the 2026-10 state): inputs, extension table generated from `extensions.json`, verification pipeline, repository layout
+- Note: dependency DLLs of the newly shared extensions (libsodium, libpq, …) must be replaced together with `ext\` when updating an existing XAMPP PHP — see the install steps above
+
+### 2026-11-21 — official php.net build is resolved automatically (PR #1)
+
+- `build-imagick` / `build-mysql`: `qa_version` default `8.6.0RC3` → `auto`. New `.github/scripts/php-official.ps1` picks the newest *complete* official build of `qa_series` (default `8.6`) from QA and `/releases` (GA beats RC), so deleted RC packages no longer 404 and PHP 8.6.0 GA (2026-11-19) and later are used automatically; an exact version can still be pinned
+- TS builds for PHP 8.7 inject `/std:c17` (Zend headers require C11; error C1189)
+- Nightly 8.7.0-dev builds of 2026-10-23, 2026-11-21 and 2026-12-07
 
 ### 2026-10-09 — MySQL (legacy ext/mysql) extension + php.net QA 8.6.0RC3
 
