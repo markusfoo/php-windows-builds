@@ -1,0 +1,61 @@
+{
+  "_comment": "Single source of truth for the PHP build: which extensions are requested, how (static/shared) and which of them MUST exist in the final package. `name` is the module name configure.js registers (EXTENSION(...)). A missing dependency only makes configure print a WARNING and silently skip the extension, so every `required` one is verified after configure (php-build.ps1) and again at runtime on the packaged php.exe (smoke-extensions.php). `required:false` extensions are built when their dependencies exist and reported either way; if one of them fails to COMPILE the build drops it and retries.",
+  "profiles": {
+    "full": {
+      "sapi": ["--enable-zts", "--enable-cli", "--enable-cgi", "--enable-apache2handler", "--enable-phpdbg"],
+      "extensions": [
+        { "name": "bcmath",       "arg": "--enable-bcmath",            "mode": "static", "required": true },
+        { "name": "calendar",     "arg": "--enable-calendar",          "mode": "static", "required": true },
+        { "name": "ctype",        "arg": "--enable-ctype",             "mode": "static", "required": true },
+        { "name": "pdo",          "arg": "--enable-pdo",               "mode": "static", "required": true },
+        { "name": "libxml",       "arg": "--with-libxml",              "mode": "static", "required": true },
+        { "name": "zlib",         "arg": "--with-zlib",                "mode": "static", "required": true },
+        { "name": "iconv",        "arg": "--with-iconv",               "mode": "static", "required": true },
+
+        { "name": "mbstring",     "arg": "--enable-mbstring=shared",   "mode": "shared", "required": true },
+        { "name": "curl",         "arg": "--with-curl=shared",         "mode": "shared", "required": true },
+        { "name": "openssl",      "arg": "--with-openssl=shared",      "mode": "shared", "required": true },
+        { "name": "sodium",       "arg": "--with-sodium=shared",       "mode": "shared", "required": true },
+        { "name": "gd",           "arg": "--with-gd=shared",           "mode": "shared", "required": true },
+        { "name": "intl",         "arg": "--enable-intl=shared",       "mode": "shared", "required": true },
+        { "name": "zip",          "arg": "--enable-zip=shared",        "mode": "shared", "required": true },
+        { "name": "fileinfo",     "arg": "--enable-fileinfo=shared",   "mode": "shared", "required": true },
+        { "name": "exif",         "arg": "--enable-exif=shared",       "mode": "shared", "required": true },
+        { "name": "ftp",          "arg": "--enable-ftp=shared",        "mode": "shared", "required": true },
+        { "name": "gettext",      "arg": "--with-gettext=shared",      "mode": "shared", "required": true },
+        { "name": "mysqli",       "arg": "--with-mysqli=shared",       "mode": "shared", "required": true },
+        { "name": "pdo_mysql",    "arg": "--with-pdo-mysql=shared",    "mode": "shared", "required": true },
+        { "name": "pdo_sqlite",   "arg": "--with-pdo-sqlite=shared",   "mode": "shared", "required": true },
+        { "name": "sqlite3",      "arg": "--with-sqlite3=shared",      "mode": "shared", "required": true },
+        { "name": "soap",         "arg": "--enable-soap=shared",       "mode": "shared", "required": true },
+        { "name": "sockets",      "arg": "--enable-sockets=shared",    "mode": "shared", "required": true },
+        { "name": "shmop",        "arg": "--enable-shmop=shared",      "mode": "shared", "required": true },
+        { "name": "xsl",          "arg": "--with-xsl=shared",          "mode": "shared", "required": true },
+        { "name": "bz2",          "arg": "--with-bz2=shared",          "mode": "shared", "required": true },
+        { "name": "com_dotnet",   "arg": "--enable-com-dotnet=shared", "mode": "shared", "required": true },
+
+        { "name": "gmp",          "arg": "--with-gmp=shared",          "mode": "shared", "required": false },
+        { "name": "ldap",         "arg": "--with-ldap=shared",         "mode": "shared", "required": false },
+        { "name": "pgsql",        "arg": "--with-pgsql=shared",        "mode": "shared", "required": false },
+        { "name": "pdo_pgsql",    "arg": "--with-pdo-pgsql=shared",    "mode": "shared", "required": false },
+        { "name": "odbc",         "arg": "--enable-odbc=shared",       "mode": "shared", "required": false },
+        { "name": "pdo_odbc",     "arg": "--with-pdo-odbc=shared",     "mode": "shared", "required": false },
+        { "name": "tidy",         "arg": "--with-tidy=shared",         "mode": "shared", "required": false },
+        { "name": "enchant",      "arg": "--with-enchant=shared",      "mode": "shared", "required": false },
+        { "name": "ffi",          "arg": "--with-ffi=shared",          "mode": "shared", "required": false },
+        { "name": "dba",          "arg": "--with-dba=shared",          "mode": "shared", "required": false },
+        { "name": "snmp",         "arg": "--with-snmp=shared",         "mode": "shared", "required": false },
+        { "name": "pdo_firebird", "arg": "--with-pdo-firebird=shared", "mode": "shared", "required": false },
+        { "name": "sysvshm",      "arg": "--enable-sysvshm=shared",    "mode": "shared", "required": false }
+      ],
+      "extra_args": ["--enable-mbregex", "--with-qdbm", "--with-lmdb", "--with-openssl-argon2", "--with-tiff", "--with-imagequant"]
+    },
+    "minimal": {
+      "_comment": "The exact configure line used before the full extension set was introduced (escape hatch / bisecting).",
+      "sapi": [],
+      "extensions": [],
+      "extra_args": ["--enable-zts", "--enable-cli", "--enable-cgi", "--enable-apache2handler", "--enable-mbstring", "--with-openssl", "--with-curl", "--with-mysqli", "--with-pdo-mysql", "--enable-opcache", "--enable-intl", "--with-libxml", "--with-zlib", "--enable-fileinfo", "--enable-bcmath", "--enable-exif", "--enable-ftp", "--enable-gd", "--with-gettext", "--enable-mbregex", "--enable-pdo", "--with-pdo-sqlite", "--enable-shmop", "--enable-soap", "--enable-sockets", "--enable-sysvmsg", "--enable-sysvsem", "--enable-sysvshm", "--enable-xsl"]
+    }
+  },
+  "core_required": ["core", "date", "hash", "json", "pcre", "reflection", "spl", "standard", "random", "session", "filter", "dom", "simplexml", "xml", "xmlreader", "xmlwriter", "tokenizer", "mysqlnd", "phar", "zend opcache"]
+}
