@@ -14,7 +14,8 @@
  * fail the run.
  */
 
-$opts = getopt('', ['config:', 'profile::', 'report::', 'label::']);
+$opts = getopt('', ['config:', 'profile::', 'report::', 'label::', 'unloadable::']);
+$unloadablePath = $opts['unloadable'] ?? null;
 $configPath = $opts['config'] ?? null;
 $profile    = $opts['profile'] ?? 'full';
 $reportPath = $opts['report'] ?? null;
@@ -193,6 +194,7 @@ $probes = [
 /* ------------------------------------------------------------------- run */
 $rows = [];       // [name, mode, required, status, detail]
 $failed = [];
+$unloadable = [];
 $loaded = array_map('strtolower', get_loaded_extensions());
 
 foreach ($extensions as $e) {
@@ -202,7 +204,15 @@ foreach ($extensions as $e) {
     }
     if (!in_array(strtolower($name), $loaded, true)) {
         if ($req) { $rows[] = [$name, $mode, $req, 'FAIL', 'NOT LOADED']; $failed[] = $name; }
-        else      { $rows[] = [$name, $mode, $req, '--',   'not built (dependency missing at build time)']; }
+        else {
+            $dll = rtrim((string)ini_get('extension_dir'), '/\\') . DIRECTORY_SEPARATOR . 'php_' . $name . '.dll';
+            if (is_file($dll)) {
+                $rows[] = [$name, $mode, $req, '--', 'DLL shipped but cannot load (runtime dependency missing, e.g. a client library) - left disabled in php.ini-full'];
+                $unloadable[] = $name;
+            } else {
+                $rows[] = [$name, $mode, $req, '--', 'not built (dependency missing at build time)'];
+            }
+        }
         continue;
     }
     try {
@@ -243,6 +253,8 @@ if ($reportPath) {
     $md .= "\nCore: " . ($coreTotal - count($coreMissing)) . "/$coreTotal modules present" . ($coreMissing ? ' - **missing: ' . implode(', ', $coreMissing) . '**' : '') . "\n";
     file_put_contents($reportPath, $md);
 }
+
+if ($unloadablePath) { file_put_contents($unloadablePath, implode("\n", $unloadable)); }
 
 if ($failed || $coreMissing) {
     fwrite(STDERR, "\nSMOKE TEST FAILED: " . implode(', ', array_merge($failed, $coreMissing)) . "\n");

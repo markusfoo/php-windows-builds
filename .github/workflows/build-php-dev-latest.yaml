@@ -353,9 +353,21 @@ jobs:
               }
               throw "php.exe does not start (exit code $LASTEXITCODE)"
           }
-          & "$dist\php.exe" -c "$dist\php.ini-full" -d "extension_dir=$dist\ext" "$ws\pwb\.github\php-build\smoke-extensions.php" "--config=$ws\pwb\.github\php-build\extensions.json" "--profile=$profile" "--report=$report" "--label=$label"
+          & "$dist\php.exe" -c "$dist\php.ini-full" -d "extension_dir=$dist\ext" "$ws\pwb\.github\php-build\smoke-extensions.php" "--config=$ws\pwb\.github\php-build\extensions.json" "--profile=$profile" "--report=$report" "--label=$label" "--unloadable=$ws\unloadable.txt"
           $code = $LASTEXITCODE
           $ErrorActionPreference = 'Stop'
+
+          # An optional extension whose DLL ships but cannot load (missing runtime library) must not be
+          # enabled in php.ini-full, otherwise every php.exe start prints a warning.
+          if (Test-Path "$ws\unloadable.txt") {
+              $bad = @(Get-Content "$ws\unloadable.txt" | Where-Object { $_ })
+              if ($bad.Count) {
+                  $ini = Get-Content -LiteralPath "$dist\php.ini-full" -Raw
+                  foreach ($n in $bad) { $ini = [regex]::Replace($ini, "(?m)^extension=$([regex]::Escape($n))\r?\n", "; extension=$n   ; DLL present but its runtime library is missing`r`n") }
+                  [System.IO.File]::WriteAllText("$dist\php.ini-full", $ini, (New-Object System.Text.UTF8Encoding($false)))
+                  Write-Host "::warning::Left disabled in php.ini-full (DLL cannot load): $($bad -join ', ')"
+              }
+          }
 
           if (Test-Path $report) {
               if ($env:PWB_EXCLUDED) { Add-Content $report "`n> Dropped after a compile failure in this build: $($env:PWB_EXCLUDED -replace ',', ', ')`n" }
