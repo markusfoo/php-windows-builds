@@ -1326,11 +1326,13 @@ jobs:
               $starts = ($LASTEXITCODE -eq 0)
               $ver = ''
               if ($starts) {
-                  $ver = (& $php -c $ini -d "extension_dir=$($dist.FullName)\ext" -r $test 2>&1) -join ' '
+                  $all = @(& $php -c $ini -d "extension_dir=$($dist.FullName)\ext" -r $test 2>&1)
                   $rc = $LASTEXITCODE
+                  $ver = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join ' ').Trim()
+                  $err = (@($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) -join ' ')
               } else { $rc = -1 }
               $ErrorActionPreference = 'Stop'
-              if ($starts -and $rc -ne 0) { throw "Imagick load test FAILED for '$($phpZip)' (exit $rc): $ver" }
+              if ($starts -and $rc -ne 0) { throw "Imagick load test FAILED for '$($phpZip)' (exit $rc): $ver $err" }
               if (-not $starts) {
                   if ($variant -eq '-AVX2') { Write-Host "::warning::AVX2 php.exe does not start on this runner - load test skipped for $phpZip"; $ver = 'not testable on this runner (no AVX2)' }
                   else { throw "php.exe of $phpZip does not start" }

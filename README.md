@@ -174,6 +174,8 @@ For PHP ≥ 8.7 targets the workflow also checks via `dumpbin` that the DLL impo
 - Root cause: the DLL in use was built on 2026-11-21 against an older php-src master (module API `20260925`). Current master (`20261113`) no longer exports `core_globals_offset` from `php8ts.dll` (only `core_globals_id`), so the old DLL cannot load. Verified by reading the PE import/export tables and the `API…,TS,VS18` build-id strings of the released binaries: the Imagick built on 2026-12-11 matches the new PHP exactly and imports nothing that `php8ts.dll` does not export
 - Fix: new job `repack-php` in `build-imagick.yaml` (input `repack_php`, default on) puts the matching `php_imagick.dll` + ImageMagick DLLs into the x64 and x64-AVX2 PHP zips of the release, enables it in `php.ini-full`, load-tests it with the zip's own `php.exe` and republishes the asset with the same name. Never replaces a DLL PHP already ships; fails (and leaves the zip untouched) when Imagick does not load
 - PHP release notes mention that Imagick is bundled
+- `php.ini-full` now leaves **`snmp` commented out**: net-snmp creates `c:\usr\...` and prints MIB warnings on every PHP start. The DLL is still shipped; uncomment `;extension=snmp` if you need it
+- The Imagick row in `EXTENSIONS.md` now contains only the ImageMagick version (stdout), not startup noise from other libraries
 
 ### 2026-12-11 — full verified extension set (sodium, gd, curl, …), commit field fix, README rewrite
 

@@ -99,7 +99,7 @@ Check 'core error is NOT forgiven'                 (@($f.Other).Count -eq 1 -and
 
 # ---- New-FullIni ----------------------------------------------------------
 $d = Join-Path $tmp 'dist'; New-Item -ItemType Directory -Force (Join-Path $d 'ext') | Out-Null
-foreach ($n in 'gd', 'mbstring', 'sodium', 'zend_test', 'curl', 'opcache') { New-Item -ItemType File -Force (Join-Path $d "ext\php_$n.dll") | Out-Null }
+foreach ($n in 'gd', 'mbstring', 'sodium', 'zend_test', 'curl', 'opcache', 'snmp') { New-Item -ItemType File -Force (Join-Path $d "ext\php_$n.dll") | Out-Null }
 Set-Content (Join-Path $d 'php.ini-development') "[PHP]`n;extension_dir = `"ext`"`nmemory_limit=128M`n"
 $o = New-FullIni -DistDir $d 6>$null
 $txt = Get-Content (Join-Path $d 'php.ini-full') -Raw
@@ -107,6 +107,7 @@ Check 'ini: mbstring first, test modules skipped'  ((@($o) -join ',') -eq 'mbstr
 Check 'ini: extension_dir uncommented'             ($txt -match '(?m)^extension_dir = "ext"')
 Check 'ini: loads sodium'                          ($txt -match '(?m)^extension=sodium\r?$')
 Check 'ini: opcache is a zend_extension'           ($txt -match '(?m)^zend_extension=opcache\r?$' -and $txt -notmatch '(?m)^extension=opcache')
+Check 'ini: snmp shipped but commented out'        ($txt -match '(?m)^;extension=snmp' -and $txt -notmatch '(?m)^extension=snmp')
 Check 'ini: original settings kept'                ($txt -match 'memory_limit=128M')
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
