@@ -163,14 +163,21 @@ function Get-FailedOptionalExtensions {
 # extension DLL enabled. Returns the ordered list of enabled names.
 # mbstring goes first (exif and others depend on it); the rest alphabetically.
 function New-FullIni {
-    param([Parameter(Mandatory)][string]$DistDir)
+    param(
+        [Parameter(Mandatory)][string]$DistDir,
+        # shipped, but left commented out: loading them has side effects.
+        # snmp: net-snmp creates c:\usr\... and prints MIB warnings on every start.
+        [string[]]$DefaultOff = @('snmp')
+    )
     $skip = @('zend_test', 'dl_test')          # test-only modules
     $src = Join-Path $DistDir 'php.ini-development'
     if (-not (Test-Path -LiteralPath $src)) { throw "php.ini-development not found in $DistDir" }
 
-    $names = @(Get-ChildItem -LiteralPath (Join-Path $DistDir 'ext') -Filter 'php_*.dll' -ErrorAction SilentlyContinue |
+    $all = @(Get-ChildItem -LiteralPath (Join-Path $DistDir 'ext') -Filter 'php_*.dll' -ErrorAction SilentlyContinue |
         ForEach-Object { $_.BaseName -replace '^php_', '' } |
         Where-Object { $skip -notcontains $_ } | Sort-Object)
+    $off = @($all | Where-Object { $DefaultOff -contains $_ })
+    $names = @($all | Where-Object { $DefaultOff -notcontains $_ })
     $zend = @($names | Where-Object { $_ -eq 'opcache' })
     $plain = @($names | Where-Object { $_ -ne 'opcache' })
     $ordered = @()
@@ -188,6 +195,7 @@ function New-FullIni {
     [void]$sb.AppendLine('; ============================================================================')
     foreach ($z in $zend)    { [void]$sb.AppendLine("zend_extension=$z") }
     foreach ($n in $ordered) { [void]$sb.AppendLine("extension=$n") }
+    foreach ($n in $off)     { [void]$sb.AppendLine(";extension=$n   ; shipped but off by default (side effects on load) - uncomment if you need it") }
 
     $out = Join-Path $DistDir 'php.ini-full'
     [System.IO.File]::WriteAllText($out, $ini.TrimEnd() + "`r`n" + $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
