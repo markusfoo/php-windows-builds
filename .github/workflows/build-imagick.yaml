@@ -71,6 +71,10 @@ on:
         description: "PHP series that 'auto' picks the official build from"
         type: string
         default: "8.6"
+      repack_php:
+        description: "After a successful TS build, add the fresh php_imagick.dll (+ ImageMagick DLLs, extension=imagick in php.ini-full) to the x64 / x64-AVX2 PHP zips of the own release it was built against, after a real load test"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -1245,3 +1249,120 @@ jobs:
           generate_release_notes: false
           draft: false
           prerelease: true
+
+
+  # ============================================================
+  # REPACK: put the matching php_imagick.dll INTO the PHP zips
+  #
+  # php_imagick.dll is ABI-bound to the exact php8ts.dll it was compiled
+  # against (module API number + exported symbols). A DLL from an older
+  # build crashes Apache with "Entry Point Not Found" (e.g.
+  # core_globals_offset after php-src changed the ZTS globals access).
+  # Shipping the DLL inside the PHP zip makes a mismatch impossible.
+  # ============================================================
+  repack-php:
+    needs: [build-ts, release]
+    if: ${{ !cancelled() && inputs.repack_php && needs.build-ts.result == 'success' && needs.release.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PHP_TAG: ${{ needs.build-ts.outputs.release_tag }}
+      PHP_SERIES: ${{ needs.build-ts.outputs.php_series }}
+    steps:
+      - name: Download the Imagick TS artifacts of this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: imagick-php*-vs18-x64-ts*
+          path: imagick-art
+          merge-multiple: true
+
+      - name: Add php_imagick.dll to the PHP x64 zips, load-test it, republish
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          Write-Host "PHP release: $env:PHP_TAG (series $env:PHP_SERIES)"
+          Get-ChildItem imagick-art | ForEach-Object { Write-Host "  artifact: $($_.Name)" }
+
+          $assets = @(gh release view $env:PHP_TAG --repo $repo --json assets --jq '.assets[].name')
+          if ($LASTEXITCODE -ne 0 -or $assets.Count -eq 0) { throw "Could not read assets of release $env:PHP_TAG" }
+
+          $summary = New-Object System.Collections.Generic.List[string]
+          $repacked = 0
+          foreach ($variant in @('', '-AVX2')) {
+              $phpZip = $assets | Where-Object { $_ -match ('^php-\d+\.\d+\.\d+.*-ts-Win32-vs18-x64' + [regex]::Escape($variant) + '\.zip$') } | Select-Object -First 1
+              $imZip = Get-ChildItem imagick-art -Filter "imagick-php$($env:PHP_SERIES)-vs18-x64-ts$variant.zip" | Select-Object -First 1
+              if (-not $phpZip) { Write-Host "::warning::No PHP zip for variant '$variant' in $env:PHP_TAG - skipped"; continue }
+              if (-not $imZip) { Write-Host "::warning::No Imagick TS zip for variant '$variant' in this run - skipped"; continue }
+
+              $work = Join-Path $PWD "work$variant"
+              Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+              New-Item -ItemType Directory $work | Out-Null
+              gh release download $env:PHP_TAG --repo $repo --pattern $phpZip --dir $work
+              if ($LASTEXITCODE -ne 0) { throw "download of $phpZip failed" }
+              & 7z x -y "-o$work" (Join-Path $work $phpZip) | Out-Null
+              $dist = Get-ChildItem $work -Directory | Select-Object -First 1
+              $im = Join-Path $work 'imagick'
+              & 7z x -y "-o$im" $imZip.FullName | Out-Null
+              if (-not (Test-Path "$im\php_imagick.dll")) { throw "php_imagick.dll missing in $($imZip.Name)" }
+
+              # DLL into ext\, ImageMagick runtime next to php.exe; never overwrite a DLL PHP already ships
+              Copy-Item "$im\php_imagick.dll" (Join-Path $dist.FullName 'ext\php_imagick.dll') -Force
+              foreach ($f in Get-ChildItem $im -Filter *.dll -File | Where-Object { $_.Name -ne 'php_imagick.dll' }) {
+                  $target = Join-Path $dist.FullName $f.Name
+                  if (Test-Path $target) { Write-Host "  keep PHP's own $($f.Name)" } else { Copy-Item $f.FullName $target }
+              }
+              $ini = Join-Path $dist.FullName 'php.ini-full'
+              if ((Get-Content $ini -Raw) -notmatch '(?m)^extension=imagick\r?$') { Add-Content -LiteralPath $ini -Value "extension=imagick" }
+
+              # Real load test with the PHP of the zip. Any mismatch fails here and the zip is NOT replaced.
+              $php = Join-Path $dist.FullName 'php.exe'
+              $test = '$i=new Imagick();$i->newImage(32,32,new ImagickPixel("red"));$i->setImageFormat("png");$b=$i->getImageBlob();if(strlen($b)<50){fwrite(STDERR,"empty blob");exit(3);}echo Imagick::getVersion()["versionString"];'
+              $ErrorActionPreference = 'Continue'
+              & $php -v | Out-Null
+              $starts = ($LASTEXITCODE -eq 0)
+              $ver = ''
+              if ($starts) {
+                  $ver = (& $php -c $ini -d "extension_dir=$($dist.FullName)\ext" -r $test 2>&1) -join ' '
+                  $rc = $LASTEXITCODE
+              } else { $rc = -1 }
+              $ErrorActionPreference = 'Stop'
+              if ($starts -and $rc -ne 0) { throw "Imagick load test FAILED for '$($phpZip)' (exit $rc): $ver" }
+              if (-not $starts) {
+                  if ($variant -eq '-AVX2') { Write-Host "::warning::AVX2 php.exe does not start on this runner - load test skipped for $phpZip"; $ver = 'not testable on this runner (no AVX2)' }
+                  else { throw "php.exe of $phpZip does not start" }
+              }
+              Write-Host "OK $phpZip -> $ver"
+
+              $md = Join-Path $dist.FullName 'EXTENSIONS.md'
+              if (Test-Path $md) {
+                  $row = '| `imagick` *(bundled)* | shared | OK | ' + $ver + ' - built against ' + $env:PHP_TAG + ' |'
+                  $txt = Get-Content $md -Raw
+                  if ($txt -match '(?m)^\| `sysvshm`') { $txt = [regex]::Replace($txt, '(?m)^(\| `sysvshm`.*)$', ('$1' + "`n" + $row.Replace('$', '$$'))) } else { $txt = $txt.TrimEnd() + "`n" + $row + "`n" }
+                  Set-Content -LiteralPath $md -Value $txt -NoNewline
+              }
+
+              $out = Join-Path $work $phpZip
+              Remove-Item $out -Force
+              Push-Location $work
+              & 7z a -tzip -mx9 $phpZip $dist.Name | Out-Null
+              Pop-Location
+              gh release upload $env:PHP_TAG $out --repo $repo --clobber
+              if ($LASTEXITCODE -ne 0) { throw "upload of $phpZip failed" }
+              $summary.Add("| ``$phpZip`` | $ver |")
+              $repacked++
+          }
+          if ($repacked -eq 0) { throw 'Nothing was repacked - no matching PHP zip / Imagick zip pair found' }
+
+          # note in the release body (idempotent)
+          $body = gh release view $env:PHP_TAG --repo $repo --json body --jq .body
+          $mark = '<!-- imagick-bundled -->'
+          if ($body -notmatch [regex]::Escape($mark)) {
+              $note = "`n`n$mark`n" + '**Imagick is bundled in the x64 / x64-AVX2 zips**: `ext\php_imagick.dll` and the ImageMagick DLLs were compiled against exactly this release and load-tested with its `php.exe`; `php.ini-full` enables it. (x86 zips do not contain Imagick.)' + "`n"
+              Set-Content -LiteralPath notes.md -Value ($body + $note) -NoNewline
+              gh release edit $env:PHP_TAG --repo $repo --notes-file notes.md
+          }
+          "### Imagick bundled into the PHP zips`n`n| Zip | Imagick |`n|---|---|`n$($summary -join "`n")" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY

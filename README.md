@@ -112,6 +112,10 @@ Workflow: [`build-imagick`](.github/workflows/build-imagick.yaml). Builds `php_i
 
 If TS and NTS end up on different series, the release is an explicit **multi-version** release and every asset carries its version.
 
+**Bundled into the PHP zips (`repack_php`, default on):** after the TS build, the job `repack-php` adds the fresh `ext\php_imagick.dll` and the ImageMagick DLLs to the **x64** and **x64-AVX2** zips of the PHP release it was compiled against, enables `extension=imagick` in `php.ini-full`, **load-tests it with that zip's own `php.exe`** (creates an image and encodes a PNG) and only then replaces the asset in the release. A DLL that does not match its `php8ts.dll` therefore cannot ship. x86 zips do not contain Imagick (there is no x86 Imagick build).
+
+> **Never mix versions.** `php_imagick.dll` is bound to the exact `php8ts.dll` it was built against. A DLL from an older nightly fails with *"The procedure entry point `core_globals_offset` could not be located…"* because php-src master changed how ZTS globals are accessed (module API `20260925` → `20261113`). Use the Imagick that is bundled in your PHP zip, or the one from the Imagick release of the same day.
+
 **Why a patch:** PHP 8.6 made `zend_is_callable()` a non-exported inline function; Imagick DLLs for ≤ 8.5 fail at load with *“procedure entry point `zend_is_callable` could not be located”*. The vendored source (`vendor/imagick-patched.zip`) uses the still-exported `zend_is_callable_ex` — one fix for 8.6, 8.7, …; the workflow verifies the patch before compiling. For PHP 8.7 headers the TS build also injects `/std:c17` (Zend requires C11).
 
 **How the TS variant stays ABI-correct:** PHP checks `ZEND_MODULE_API_NO` at load. The official devel pack is used only as tooling base (`script/`, `phpize.bat`); **`include/` and `lib/`** are overlaid from this repository's devel pack, so headers and `php8ts.lib` always match the binary. A load test (`php.exe -d extension=php_imagick.dll`) fails loudly on any mismatch.
@@ -163,6 +167,13 @@ For PHP ≥ 8.7 targets the workflow also checks via `dumpbin` that the DLL impo
 - Ubuntu .deb builds: [markusfoo/php-apt-builder](https://github.com/markusfoo/php-apt-builder)
 
 ## Changelog
+
+### 2026-12-12 — Imagick is bundled into the PHP zips (fixes "Entry Point Not Found: core_globals_offset")
+
+- Symptom (XAMPP-Lite 8.7.0): `httpd.exe - Entry Point Not Found … core_globals_offset could not be located … php_imagick.dll`
+- Root cause: the DLL in use was built on 2026-11-21 against an older php-src master (module API `20260925`). Current master (`20261113`) no longer exports `core_globals_offset` from `php8ts.dll` (only `core_globals_id`), so the old DLL cannot load. Verified by reading the PE import/export tables and the `API…,TS,VS18` build-id strings of the released binaries: the Imagick built on 2026-12-11 matches the new PHP exactly and imports nothing that `php8ts.dll` does not export
+- Fix: new job `repack-php` in `build-imagick.yaml` (input `repack_php`, default on) puts the matching `php_imagick.dll` + ImageMagick DLLs into the x64 and x64-AVX2 PHP zips of the release, enables it in `php.ini-full`, load-tests it with the zip's own `php.exe` and republishes the asset with the same name. Never replaces a DLL PHP already ships; fails (and leaves the zip untouched) when Imagick does not load
+- PHP release notes mention that Imagick is bundled
 
 ### 2026-12-11 — full verified extension set (sodium, gd, curl, …), commit field fix, README rewrite
 

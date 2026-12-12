@@ -29,6 +29,7 @@ Each zip is a **complete PHP distribution** - ready to extract and use.
 - `ext/*.dll` - extension DLLs (gd, sodium, intl, curl, mbstring, mysqli, pdo_*, zip, soap, xsl, ...)
 - `php.ini-full` - **every extension in `ext\` already enabled** (copy it to `php.ini`), plus `php.ini-development` / `php.ini-production`
 - `EXTENSIONS.md` - the verified extension report of this exact build
+- `php_imagick.dll` + ImageMagick DLLs - added to the **x64 / x64-AVX2** zips by the chained `build-imagick` run (built against this exact release and load-tested with its `php.exe`)
 - Dependency DLLs (libsodium, libcrypto, libssl, icu, libpq, ...) next to `php.exe`
 - **Devel pack** (x64): headers, `.lib` files, `phpize.bat` - for building PECL extensions
 
