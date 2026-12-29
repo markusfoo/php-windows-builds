@@ -168,6 +168,13 @@ For PHP ≥ 8.7 targets the workflow also checks via `dumpbin` that the DLL impo
 
 ## Changelog
 
+### 2026-12-29 — fix: release descriptions were collapsed into one line (Imagick repack job)
+
+- Symptom: the GitHub Release description lost all line breaks — `# PHP …| Field | Value ||---|---|…## Downloads…` rendered as one giant heading, tables and lists were raw text. Only the *Imagick is bundled* note at the end was formatted correctly
+- Root cause: **not** `softprops/action-gh-release`, **not** the template and **not** `smoke-extensions.php` — the description is generated correctly by the PHP build. The chained `build-imagick` → `repack-php` job then appends the Imagick note: it read the body with `$body = gh release view … --jq .body`. In PowerShell native command output is an **array of lines**; `$body + $note` made a longer array and `Set-Content -NoNewline` wrote the elements **without any separator**, gluing the original description into a single line (the note, a plain string with `` `n ``, kept its breaks — which is exactly what the broken releases look like)
+- Fix: the lines are joined back with `` "`n" `` before appending, and the job now re-reads the description after `gh release edit` and **fails if it lost lines**
+- Already published releases with a collapsed description were regenerated from the release template and the `EXTENSIONS.md` inside their x64 zip
+
 ### 2026-12-12 — Imagick is bundled into the PHP zips (fixes "Entry Point Not Found: core_globals_offset")
 
 - Symptom (XAMPP-Lite 8.7.0): `httpd.exe - Entry Point Not Found … core_globals_offset could not be located … php_imagick.dll`
