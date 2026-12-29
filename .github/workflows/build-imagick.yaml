@@ -1360,11 +1360,21 @@ jobs:
           if ($repacked -eq 0) { throw 'Nothing was repacked - no matching PHP zip / Imagick zip pair found' }
 
           # note in the release body (idempotent)
-          $body = gh release view $env:PHP_TAG --repo $repo --json body --jq .body
+          # NOTE: native command output is an ARRAY of lines in PowerShell. Concatenating it with
+          # `+` and writing with -NoNewline glued the whole release description into one line
+          # (headings swallowed the tables). Always join the lines back with "`n".
+          $body = ((@(gh release view $env:PHP_TAG --repo $repo --json body --jq .body)) -join "`n").TrimEnd()
+          $linesBefore = @($body -split "`n").Count
           $mark = '<!-- imagick-bundled -->'
           if ($body -notmatch [regex]::Escape($mark)) {
               $note = "`n`n$mark`n" + '**Imagick is bundled in the x64 / x64-AVX2 zips**: `ext\php_imagick.dll` and the ImageMagick DLLs were compiled against exactly this release and load-tested with its `php.exe`; `php.ini-full` enables it. (x86 zips do not contain Imagick.)' + "`n"
               Set-Content -LiteralPath notes.md -Value ($body + $note) -NoNewline
               gh release edit $env:PHP_TAG --repo $repo --notes-file notes.md
+              if ($LASTEXITCODE -ne 0) { throw 'gh release edit failed' }
+              # safety net: the description must never lose lines
+              $after = ((@(gh release view $env:PHP_TAG --repo $repo --json body --jq .body)) -join "`n")
+              $linesAfter = @($after -split "`n").Count
+              if ($linesAfter -lt $linesBefore) { throw "Release description lost lines ($linesBefore -> $linesAfter) - formatting broken" }
+              Write-Host "Release description updated ($linesBefore -> $linesAfter lines)"
           }
           "### Imagick bundled into the PHP zips`n`n| Zip | Imagick |`n|---|---|`n$($summary -join "`n")" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
